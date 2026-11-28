@@ -1,7 +1,9 @@
+import argparse
+
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
 
-def generate_qr_code(data, filename="qr_code.png", fill_color="#8b43c9", back_color="white", logo_path=None, text="SPI", position="center"):
+def generate_qr_code(data, filename="qr_code.png", fill_color="#8b43c9", back_color="white", logo_path=None, text=None, position="center"):
     """
     Generates a high-quality QR code with optional logo, custom colors, and text in the corners or center.
 
@@ -10,7 +12,7 @@ def generate_qr_code(data, filename="qr_code.png", fill_color="#8b43c9", back_co
     :param fill_color: QR code color (default: "#8b43c9")
     :param back_color: Background color (default: "white")
     :param logo_path: Path to an optional logo to embed in the center of the QR code
-    :param text: Text to add to the QR code (default: "SPI")
+    :param text: Optional text to draw on the QR code (default: none)
     :param position: Position of the text ("center" or "corner")
     """
     try:
@@ -33,8 +35,9 @@ def generate_qr_code(data, filename="qr_code.png", fill_color="#8b43c9", back_co
         if logo_path:
             qr_image = add_logo_to_qr(qr_image, logo_path)
 
-        # Add text (SPI) to the QR code
-        # qr_image = add_text_to_qr(qr_image, text, position)
+        # Add text on top of the QR code (keep it short so the code still scans)
+        if text:
+            qr_image = add_text_to_qr(qr_image, text, position)
 
         # Save the QR code image
         qr_image.save(filename, quality=95)  # Save with high quality
@@ -57,7 +60,7 @@ def add_logo_to_qr(qr_image, logo_path):
         # Resize the logo dynamically based on the QR code size
         qr_width, qr_height = qr_image.size
         logo_size = qr_width // 5  # The logo will take up 1/5 of the QR code
-        logo = logo.resize((logo_size, logo_size), Image.ANTIALIAS)
+        logo = logo.resize((logo_size, logo_size), Image.LANCZOS)
 
         # Calculate position for centering the logo
         pos = ((qr_width - logo_size) // 2, (qr_height - logo_size) // 2)
@@ -87,9 +90,12 @@ def add_text_to_qr(qr_image, text, position="center"):
 
         # Try loading a larger font if available
         try:
-            font = ImageFont.truetype("arial.ttf", size=200)  # Use a larger font (size 200)
+            font = ImageFont.truetype("arial.ttf", size=qr_width // 10)  # Font size scales with the QR code
         except IOError:
-            font = ImageFont.load_default()  # Fall back to default font if the custom font is not available
+            try:
+                font = ImageFont.load_default(size=qr_width // 10)  # Pillow 10.1+: scalable built-in font
+            except TypeError:
+                font = ImageFont.load_default()  # Older Pillow: small built-in font
 
         # Calculate the size of the text using textbbox
         text_bbox = draw.textbbox((0, 0), text, font=font)
@@ -103,7 +109,11 @@ def add_text_to_qr(qr_image, text, position="center"):
             # Position the text in the top-left corner
             position = (5, 5)
 
-        # Add text to the QR code
+        # Draw a white box behind the text so it's readable, then the text itself
+        padding = max(qr_width // 60, 4)
+        x, y = position
+        box = draw.textbbox((x, y), text, font=font)
+        draw.rectangle((box[0] - padding, box[1] - padding, box[2] + padding, box[3] + padding), fill="white")
         draw.text(position, text, font=font, fill="black")
 
         return qr_image
@@ -112,13 +122,27 @@ def add_text_to_qr(qr_image, text, position="center"):
         print(f"❌ Error adding text: {e}")
         return qr_image
 
-# Example usage:
-generate_qr_code(
-    data="https://spintegration.fi/",
-    filename="spintegration_qr_with_text.png",
-    fill_color="#8b43c9",  # Custom color for QR code
-    back_color="white",  # Change background color
-    logo_path=None,  # Add a logo by providing a file path (e.g., "logo.png")
-    text="SPI",  # Text to display on the QR code
-    position="center"  # Choose text position: "center" or "corner"
-)
+def main():
+    parser = argparse.ArgumentParser(description="Generate a QR code PNG, optionally with a logo or text in it.")
+    parser.add_argument("data", help="URL or text to encode")
+    parser.add_argument("-o", "--output", default="qr_code.png", help="output file (default: qr_code.png)")
+    parser.add_argument("--color", default="#8b43c9", help="QR code colour (default: #8b43c9)")
+    parser.add_argument("--background", default="white", help="background colour (default: white)")
+    parser.add_argument("--logo", help="path to a logo image to put in the centre")
+    parser.add_argument("--text", help="short text to draw on the QR code")
+    parser.add_argument("--position", choices=["center", "corner"], default="center", help="where to draw the text (default: center)")
+    args = parser.parse_args()
+
+    generate_qr_code(
+        data=args.data,
+        filename=args.output,
+        fill_color=args.color,
+        back_color=args.background,
+        logo_path=args.logo,
+        text=args.text,
+        position=args.position,
+    )
+
+
+if __name__ == "__main__":
+    main()
